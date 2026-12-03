@@ -6,6 +6,7 @@
   <title>Earthquakes Around the World | GIS Portfolio</title>
   <link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/light/main.css" />
   <link rel="stylesheet" href="https://js.arcgis.com/4.34/map-components/main.css" />
+  <script src="https://js.arcgis.com/4.34/"></script>
   <script type="module" src="https://js.arcgis.com/4.34/map-components/"></script>
   <style>
     :root { --ink:#17243b; --muted:#5b6b7c; --accent:#e46e48; --blue:#1c5366; --line:#e2e9ee; --bg:#f4f7f8; }
@@ -101,7 +102,7 @@
     </section>
     <footer>GIS web mapping project · Mason Lillard · Texas A&amp;M University–Corpus Christi</footer>
   </main>
-  <script type="module">
+  <script>
     const mapElement = document.getElementById("quakeMap");
     const statusElement = document.getElementById("status");
     const magnitudeSelect = document.getElementById("magnitude");
@@ -215,7 +216,7 @@
             await customElements.whenDefined("arcgis-map");
             await mapElement.viewOnReady();
           })(),
-          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Map startup took too long")),12000))
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Map startup took too long")),6500))
         ]);
         if(mapMode) return;
         if(typeof $arcgis==="undefined" || typeof $arcgis.import!=="function") throw new Error("ArcGIS SDK loader unavailable");
@@ -246,7 +247,7 @@
         mapElement.map.add(arcgisLayer);
         await Promise.race([
           arcgisLayer.load(),
-          new Promise((_,reject)=>setTimeout(()=>reject(new Error("USGS layer timed out")),12000))
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("USGS layer timed out")),8500))
         ]);
         if(mapMode) return;
         mapMode="arcgis";
