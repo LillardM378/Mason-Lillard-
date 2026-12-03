@@ -21,7 +21,7 @@
 <div class="stats"><div class="stat"><strong id="count">10</strong><span>Earthquakes matching your filter</span></div><div class="stat"><strong id="largest">M 5.4</strong><span>Largest magnitude in currently loaded records</span></div><div class="stat"><strong id="threshold">M 2.5+</strong><span>Minimum displayed magnitude</span></div></div>
 <div class="columns"><section class="section"><h2>Why I chose this topic</h2><p>Earthquakes are interesting to me because some parts of the world have them constantly and others barely have any. I wanted a map where I could look at real locations, change what shows up, and see the differences instead of only reading a list of numbers.</p><h3>How to explore</h3><ul><li>Use the filter above to compare how many earthquakes reach magnitude 4, 5, or 6.</li><li>Click a dot to check the earthquake location, depth, and reported time.</li><li>Zoom toward the Pacific coastlines to look for groups of events.</li><li>Open the ArcGIS tools below to explore the same topic with the class components when the SDK is available.</li></ul></section><section class="section"><h2>Data and analysis</h2><p><b>Source:</b> <a target="_blank" rel="noopener" href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php">USGS GeoJSON earthquake feeds</a>, magnitude 2.5+ during the previous seven days. The feed supplies longitude, latitude, depth, magnitude, time, and place.</p><p><b>Method:</b> I place each earthquake by its coordinates. Larger, darker dots represent higher magnitudes. The filter hides smaller earthquakes and updates the count and highest magnitude. Popups display the values for individual events.</p><p><b>What the data shows:</b> Comparing points helps show where activity is clustered. This is a short-term snapshot, not an earthquake prediction or a long-term hazard assessment.</p><p class="note" id="dataNote">The map starts with 10 verified USGS examples from December 2, 2026, then updates to the live weekly feed when available.</p></section></div>
 <section class="section"><h2>What I learned</h2><p>I learned that how data is displayed makes a big difference. A map with every point can get crowded. Breaking the earthquakes into magnitude groups and letting people click for details makes it much easier to understand. This project also gave me more practice using public GIS data and building a webpage around it.</p><p class="note"><b>References:</b> <a href="https://earthquake.usgs.gov/earthquakes/feed/v1.0/geojson.php" target="_blank" rel="noopener">USGS Earthquake Feeds</a> · <a href="https://developers.arcgis.com/javascript/latest/references/map-components/" target="_blank" rel="noopener">Esri ArcGIS Maps SDK map components</a> · <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener">Natural Earth world boundaries</a>.</p></section>
-<details class="arcgis-panel" id="arcgisPanel"><summary>ArcGIS class components (map, popup, zoom, search, and other tools)</summary><p>These are the ArcGIS components we used in class. The map above remains usable if the separate ArcGIS library cannot load.</p><span class="badge" id="sdkstatus">ArcGIS tools not loaded</span><arcgis-map id="arcgisMap" basemap="osm" center="0,15" zoom="2"><arcgis-popup slot="popup"></arcgis-popup><arcgis-zoom slot="top-left"></arcgis-zoom><arcgis-home slot="top-left"></arcgis-home><arcgis-compass slot="top-left"></arcgis-compass><arcgis-search slot="top-right"></arcgis-search><arcgis-layer-list slot="top-right"></arcgis-layer-list><arcgis-legend slot="bottom-left"></arcgis-legend><arcgis-basemap-toggle slot="bottom-right" next-basemap="streets-vector"></arcgis-basemap-toggle><arcgis-scale-bar slot="bottom-left" unit="dual"></arcgis-scale-bar></arcgis-map></details>
+<details class="arcgis-panel" id="arcgisPanel"><summary>ArcGIS class components (map, popup, zoom, search, and other tools)</summary><p>Explore the earthquake data with ArcGIS map tools including zoom, search, legend, and pop-ups.</p><span class="badge" id="sdkstatus">ArcGIS tools not loaded</span><arcgis-map id="arcgisMap" basemap="osm" center="0,15" zoom="2"><arcgis-popup slot="popup"></arcgis-popup><arcgis-zoom slot="top-left"></arcgis-zoom><arcgis-home slot="top-left"></arcgis-home><arcgis-compass slot="top-left"></arcgis-compass><arcgis-search slot="top-right"></arcgis-search><arcgis-layer-list slot="top-right"></arcgis-layer-list><arcgis-legend slot="bottom-left"></arcgis-legend><arcgis-basemap-toggle slot="bottom-right" next-basemap="streets-vector"></arcgis-basemap-toggle><arcgis-scale-bar slot="bottom-left" unit="dual"></arcgis-scale-bar></arcgis-map></details>
 <footer>Mason Lillard · Texas A&amp;M University–Corpus Christi · GIS Web Mapping Project</footer>
 </main>
 <script>
@@ -55,7 +55,51 @@ $("status").textContent="Map ready with 10 real USGS examples; checking live fee
 const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),10000);
 fetch("https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson",{signal:controller.signal}).then(r=>{if(!r.ok)throw Error("Feed unavailable: "+r.status);return r.json();}).then(data=>{const rows=(data.features||[]).filter(f=>f.geometry?.coordinates?.length>=2&&Number.isFinite(f.properties?.mag)).map(f=>({lon:Number(f.geometry.coordinates[0]),lat:Number(f.geometry.coordinates[1]),depth:Number(f.geometry.coordinates[2]),mag:Number(f.properties.mag),place:f.properties.place||"Unknown location",id:f.id,time:f.properties.time}));if(!rows.length)throw Error("No valid earthquake points");records=rows;live=true;draw();$("status").textContent="USGS live feed loaded: "+records.length.toLocaleString()+" earthquakes (past 7 days)";$("dataNote").textContent="Live data: USGS magnitude 2.5+ earthquakes from the past seven days. Totals change as new events are recorded.";}).catch(error=>{console.warn("USGS feed unavailable; using real dated snapshot",error);$("status").textContent="Showing 10 verified USGS events from Dec 2, 2026; live updates unavailable.";}).finally(()=>clearTimeout(timer));
 // ArcGIS enhancements are optional and never block the interactive primary map.
-$("arcgisPanel").addEventListener("toggle",async()=>{if(!$("arcgisPanel").open||$("arcgisPanel").dataset.started)return;$("arcgisPanel").dataset.started="yes";const st=$("sdkstatus");st.textContent="Loading ArcGIS components…";try{const sc=document.createElement("script");sc.type="module";sc.src="https://js.arcgis.com/4.34/map-components/";document.head.appendChild(sc);const timeout=new Promise((_,rej)=>setTimeout(()=>rej(Error("ArcGIS SDK did not load")),12000));await Promise.race([customElements.whenDefined("arcgis-map"),timeout]);const view=$("arcgisMap");await Promise.race([view.viewOnReady(),timeout]);const Layer=await $arcgis.import("@arcgis/core/layers/FeatureLayer.js");const layer=new Layer({url:"https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0",popupTemplate:{title:"{place} - M {mag}",content:"Depth: {depth_num} km"}});view.map.add(layer);st.textContent="ArcGIS map ready";}catch(error){st.textContent="ArcGIS service unavailable in this browser; the interactive map above still works.";console.error(error);}});
+$("arcgisPanel").addEventListener("toggle",async()=>{
+  const panel=$("arcgisPanel");
+  if(!panel.open || panel.dataset.started) return;
+  panel.dataset.started="yes";
+  const st=$("sdkstatus");
+  st.textContent="Loading ArcGIS components…";
+  try {
+    const sdkScript=document.createElement("script");
+    sdkScript.type="module";
+    sdkScript.src="https://js.arcgis.com/5.2/";
+    const loaded=new Promise((resolve,reject)=>{
+      sdkScript.addEventListener("load",resolve,{once:true});
+      sdkScript.addEventListener("error",()=>reject(new Error("ArcGIS SDK download failed")),{once:true});
+    });
+    document.head.appendChild(sdkScript);
+    await Promise.race([loaded,new Promise((_,reject)=>setTimeout(()=>reject(new Error("ArcGIS SDK timed out")),18000))]);
+    await Promise.race([
+      customElements.whenDefined("arcgis-map"),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error("ArcGIS map component unavailable")),18000))
+    ]);
+    const map=$("arcgisMap");
+    await Promise.race([
+      map.viewOnReady(),
+      new Promise((_,reject)=>setTimeout(()=>reject(new Error("ArcGIS map could not initialize")),18000))
+    ]);
+    const FeatureLayer=await $arcgis.import("@arcgis/core/layers/FeatureLayer.js");
+    const quakeLayer=new FeatureLayer({
+      url:"https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0",
+      title:"USGS recent earthquakes",
+      outFields:["*"],
+      popupTemplate:{title:"{place} — M {mag}",content:[{type:"fields",fieldInfos:[
+        {fieldName:"mag",label:"Magnitude"},
+        {fieldName:"depth_num",label:"Depth (km)"},
+        {fieldName:"event_time_utc_date_fmt",label:"Recorded (UTC)"}
+      ]}]}
+    });
+    map.map.add(quakeLayer);
+    await Promise.race([quakeLayer.load(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("USGS ArcGIS service timed out")),12000))]);
+    st.textContent="ArcGIS map ready — click an earthquake for details.";
+  } catch(error) {
+    console.error("ArcGIS setup:",error);
+    st.textContent="ArcGIS couldn't load. The earthquake map above is still working.";
+    panel.dataset.started="";
+  }
+});
 })();
 </script>
 </body></html>
