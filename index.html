@@ -101,7 +101,8 @@
     <footer>GIS web mapping project · Mason Lillard · Texas A&amp;M University–Corpus Christi</footer>
   </main>
   <script type="module">
-    import FeatureLayer from "https://js.arcgis.com/4.34/@arcgis/core/layers/FeatureLayer.js";
+    // Load the ArcGIS class through the CDN module loader.
+    const FeatureLayer = await $arcgis.import("@arcgis/core/layers/FeatureLayer.js");
     const view = document.getElementById('quakeMap');
     const status = document.getElementById('status');
     const select = document.getElementById('magnitude');
