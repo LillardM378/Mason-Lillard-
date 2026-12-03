@@ -23,8 +23,8 @@
     button { cursor:pointer; font-weight:700; background:var(--blue); color:#fff; border-color:var(--blue); }
     button:hover { filter:brightness(1.1); }
     button:disabled, select:disabled {opacity:.55;cursor:wait;}
-    .map-shell { border-radius:14px; border:1px solid var(--line); overflow:hidden; background:#e8eef0; }
-    arcgis-map { display:block; width:100%; height:min(67vh,690px); min-height:430px; }
+    .map-shell { position:relative; border-radius:14px; border:1px solid var(--line); overflow:hidden; background:#e8eef0; }
+    #fallbackMap { display:none; width:100%; height:min(67vh,690px); min-height:430px; } arcgis-map { display:block; width:100%; height:min(67vh,690px); min-height:430px; }
     .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:16px; }
     .stat,.section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px; }
     .stat strong { display:block; font-size:clamp(23px,3vw,36px); color:var(--blue); line-height:1.2; }
@@ -51,7 +51,7 @@
       <span id="status" role="status">Loading earthquake data…</span>
     </div>
     <div class="map-shell">
-      <arcgis-map id="quakeMap" basemap="topo-vector" center="-155,27" zoom="2">
+      <arcgis-map id="quakeMap" basemap="osm" center="-155,27" zoom="2">
         <arcgis-popup slot="popup"></arcgis-popup>
         <arcgis-zoom slot="top-left"></arcgis-zoom>
         <arcgis-home slot="top-left"></arcgis-home>
@@ -59,9 +59,10 @@
         <arcgis-search slot="top-right"></arcgis-search>
         <arcgis-layer-list slot="top-right"></arcgis-layer-list>
         <arcgis-legend slot="bottom-left"></arcgis-legend>
-        <arcgis-basemap-toggle slot="bottom-right" next-basemap="satellite"></arcgis-basemap-toggle>
+        <arcgis-basemap-toggle slot="bottom-right" next-basemap="streets-vector"></arcgis-basemap-toggle>
         <arcgis-scale-bar slot="bottom-left" unit="dual"></arcgis-scale-bar>
       </arcgis-map>
+      <div id="fallbackMap" role="application" aria-label="Interactive earthquake fallback map"></div>
     </div>
     <p class="note">Click an earthquake point to see more information. Use the magnitude filter to compare smaller and larger events. The USGS updates this layer, so the event totals may change.</p>
     <div class="stats" aria-live="polite">
@@ -101,113 +102,166 @@
     <footer>GIS web mapping project · Mason Lillard · Texas A&amp;M University–Corpus Christi</footer>
   </main>
   <script type="module">
-    // Load the ArcGIS class through the CDN module loader.
-    const FeatureLayer = await $arcgis.import("@arcgis/core/layers/FeatureLayer.js");
-    const view = document.getElementById('quakeMap');
-    const status = document.getElementById('status');
-    const select = document.getElementById('magnitude');
-    const layer = new FeatureLayer({
-      url: 'https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0',
-      title: 'USGS Recent Earthquakes (M2.5+)',
-      outFields: ['*'],
-      popupTemplate: {
-        title: '{place} — Magnitude {mag}',
-        content: [{ type: 'fields', fieldInfos: [
-          { fieldName:'mag', label:'Magnitude', format:{places:1} },
-          { fieldName:'place',label:'Location' },
-          { fieldName:'depth_num',label:'Depth (km)',format:{places:1} },
-          { fieldName:'event_time_utc_date_fmt',label:'Recorded (UTC)',format:{dateFormat:'short-date-short-time'} },
-          { fieldName:'status',label:'Review status' }
-        ] }]
-      },
-      renderer: {
-        type:'class-breaks', field:'mag',
-        classBreakInfos: [
-          {minValue:2.5,maxValue:3.99,label:'Magnitude 2.5–3.9',symbol:{type:'simple-marker',style:'circle',size:7,color:'#f5cc67',outline:{color:'#533e28',width:.5}}},
-          {minValue:4,maxValue:4.99,label:'Magnitude 4.0–4.9',symbol:{type:'simple-marker',style:'circle',size:10,color:'#ef9950',outline:{color:'#673b26',width:.8}}},
-          {minValue:5,maxValue:5.99,label:'Magnitude 5.0–5.9',symbol:{type:'simple-marker',style:'circle',size:15,color:'#df6344',outline:{color:'#642b25',width:1}}},
-          {minValue:6,maxValue:10,label:'Magnitude 6.0+',symbol:{type:'simple-marker',style:'circle',size:21,color:'#b42a3a',outline:{color:'#fff',width:1.1}}}
-        ], defaultSymbol:{type:'simple-marker',size:6,color:'#bbb'}, defaultLabel:'Other events'
-      }
-    });
-    let loaded = false;
-    let currentRequest = 0;
-    const resetButton = document.getElementById('reset');
-    const countElement = document.getElementById('count');
-    const largestElement = document.getElementById('largest');
-    const thresholdElement = document.getElementById('threshold');
+    const mapElement = document.getElementById("quakeMap");
+    const statusElement = document.getElementById("status");
+    const magnitudeSelect = document.getElementById("magnitude");
+    const resetButton = document.getElementById("reset");
+    const countElement = document.getElementById("count");
+    const largestElement = document.getElementById("largest");
+    const thresholdElement = document.getElementById("threshold");
+    const fallbackElement = document.getElementById("fallbackMap");
+    const serviceUrl = "https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0";
+    const feedUrl = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/2.5_week.geojson";
+    let arcgisLayer, leafletMap, fallbackEvents = [], leafletMarkers;
+    let mapMode = null, requestCounter = 0;
+    function setStatus(message) { statusElement.textContent = message; }
+    function chooseColor(mag) { return mag>=6 ? "#b42a3a" : mag>=5 ? "#df6344" : mag>=4 ? "#ef9950" : "#f5cc67"; }
+    function chooseSize(mag) { return mag>=6 ? 11 : mag>=5 ? 8 : mag>=4 ? 6 : 4; }
+    function enableControls() { magnitudeSelect.disabled = false; resetButton.disabled = false; }
 
-    async function refreshSummary() {
-      if (!loaded) return;
-      const requestId = ++currentRequest;
-      const minimum = Number(select.value);
-      const where = `mag >= ${minimum}`;
-      layer.definitionExpression = where;
-      thresholdElement.textContent = `M ${minimum.toFixed(1)}+`;
-      countElement.textContent = '…';
-      largestElement.textContent = '…';
-      status.textContent = 'Updating earthquake totals…';
+    async function updateStatistics() {
+      if (!mapMode) return;
+      const requestId=++requestCounter;
+      const min=Number(magnitudeSelect.value);
+      thresholdElement.textContent="M "+min.toFixed(1)+"+";
+      setStatus("Updating earthquake totals…");
+      if(mapMode==="leaflet") {
+        leafletMarkers.clearLayers();
+        const selected=fallbackEvents.filter(e=>Number(e.properties?.mag)>=min);
+        selected.forEach(e=>{
+          const coords=e.geometry?.coordinates;
+          if(!coords || coords.length<2) return;
+          const mag=e.properties.mag;
+          const marker=L.circleMarker([coords[1],coords[0]],{
+            radius:chooseSize(mag),color:"#56352d",weight:.6,fillColor:chooseColor(mag),fillOpacity:.85
+          });
+          const place=String(e.properties.place || "Unknown location").replaceAll("&","&amp;").replaceAll("<","&lt;");
+          const when=e.properties.time ? new Date(e.properties.time).toUTCString() : "Unavailable";
+          marker.bindPopup("<b>"+place+"</b><p>Magnitude: "+Number(mag).toFixed(1)+"<br>Depth: "+Number(coords[2]??0).toFixed(1)+" km<br>Time: "+when+"</p>");
+          leafletMarkers.addLayer(marker);
+        });
+        countElement.textContent=selected.length.toLocaleString();
+        largestElement.textContent=selected.length?"M "+Math.max(...selected.map(e=>Number(e.properties.mag))).toFixed(1):"—";
+        setStatus(selected.length.toLocaleString()+" earthquakes shown (past 7 days)");
+        return;
+      }
+      const where="mag >= "+min;
+      arcgisLayer.definitionExpression=where;
+      countElement.textContent="…"; largestElement.textContent="…";
       try {
-        const [count, results] = await Promise.all([
-          layer.queryFeatureCount({ where }),
-          layer.queryFeatures({
-            where,
-            returnGeometry: false,
-            outStatistics: [{
-              statisticType: 'max',
-              onStatisticField: 'mag',
-              outStatisticFieldName: 'highest_mag'
-            }]
-          })
+        const [count,result]=await Promise.all([
+          arcgisLayer.queryFeatureCount({where}),
+          arcgisLayer.queryFeatures({where,returnGeometry:false,outStatistics:[{
+            statisticType:"max",onStatisticField:"mag",outStatisticFieldName:"highest_mag"
+          }]})
         ]);
-        // Only show the results from the most recent filter selection.
-        if (requestId !== currentRequest) return;
-        countElement.textContent = Number(count).toLocaleString();
-        const highest = results.features?.[0]?.attributes?.highest_mag;
-        largestElement.textContent = Number.isFinite(highest) ? `M ${highest.toFixed(1)}` : '—';
-        status.textContent = `${Number(count).toLocaleString()} earthquakes matching filter`;
-      } catch (error) {
-        if (requestId !== currentRequest) return;
-        console.error('USGS summary query:', error);
-        countElement.textContent = 'Not available';
-        largestElement.textContent = 'Not available';
-        status.textContent = 'Map loaded, but summary statistics are unavailable.';
+        if(requestId!==requestCounter) return;
+        const max=Number(result.features?.[0]?.attributes?.highest_mag);
+        countElement.textContent=Number(count).toLocaleString();
+        largestElement.textContent=Number.isFinite(max)?"M "+max.toFixed(1):"—";
+        setStatus(Number(count).toLocaleString()+" earthquakes matching filter");
+      } catch(error) {
+        if(requestId!==requestCounter) return;
+        console.error("USGS statistics",error);
+        countElement.textContent="Unavailable"; largestElement.textContent="Unavailable";
+        setStatus("Map ready; statistics are temporarily unavailable.");
       }
     }
-
-    async function initializeMap() {
-      if (!view.ready || loaded || view.dataset.loading === 'yes') return;
-      view.dataset.loading = 'yes';
+    function loadStylesheet(url) {
+      if(document.querySelector('link[href="'+url+'"]')) return;
+      const link=document.createElement("link");link.rel="stylesheet";link.href=url;document.head.appendChild(link);
+    }
+    function loadScript(url) {
+      return new Promise((resolve,reject)=>{
+        const script=document.createElement("script");script.src=url;script.onload=resolve;
+        script.onerror=()=>reject(new Error("Could not load "+url));document.head.appendChild(script);
+      });
+    }
+    async function useFallback(reason) {
+      if(mapMode) return;
+      console.warn("ArcGIS map could not initialize:",reason);
+      mapMode="starting-fallback";
+      setStatus("Loading an alternative earthquake map…");
       try {
-        view.map.add(layer);
-        await layer.load();
-        loaded = true;
-        select.disabled = false;
-        resetButton.disabled = false;
-        await refreshSummary();
-      } catch (error) {
-        console.error('USGS earthquake layer:', error);
-        status.textContent = 'Unable to load USGS earthquake data. Try refreshing the page.';
-        countElement.textContent = 'Not available';
-        largestElement.textContent = 'Not available';
-      } finally {
-        view.dataset.loading = 'no';
+        loadStylesheet("https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css");
+        await loadScript("https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js");
+        const response=await fetch(feedUrl);
+        if(!response.ok) throw new Error("Earthquake feed returned "+response.status);
+        const data=await response.json();
+        fallbackEvents=data.features||[];
+        mapElement.style.display="none";
+        fallbackElement.style.display="block";
+        leafletMap=L.map(fallbackElement,{worldCopyJump:true}).setView([25,-155],2);
+        L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+          attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',maxZoom:18
+        }).addTo(leafletMap);
+        leafletMarkers=L.layerGroup().addTo(leafletMap);
+        mapMode="leaflet";
+        enableControls();
+        await updateStatistics();
+        document.querySelector(".map-shell + .note").textContent=
+          "Alternative map powered by USGS earthquakes from the past 7 days. Click points for details, filter by magnitude, or zoom and pan.";
+        leafletMap.invalidateSize();
+      } catch(error) {
+        console.error("Fallback map failed",error);
+        setStatus("Map services could not load. Check browser network settings, then reload.");
+        mapMode="unavailable";
       }
     }
-
-    // The map may finish loading before or after this script registers.
-    view.addEventListener('arcgisViewReadyChange', initializeMap);
-    view.addEventListener('arcgisViewReadyError', () => {
-      status.textContent = 'The map could not start. Check your connection and reload.';
+    async function initializeArcGIS() {
+      try {
+        await Promise.race([
+          (async()=>{
+            await customElements.whenDefined("arcgis-map");
+            await mapElement.viewOnReady();
+          })(),
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("Map startup took too long")),12000))
+        ]);
+        if(mapMode) return;
+        if(typeof $arcgis==="undefined" || typeof $arcgis.import!=="function") throw new Error("ArcGIS SDK loader unavailable");
+        const FeatureLayer=await $arcgis.import("@arcgis/core/layers/FeatureLayer.js");
+        if(mapMode) return;
+        arcgisLayer=new FeatureLayer({
+          url:serviceUrl,title:"USGS Recent Earthquakes (M2.5+)",outFields:["*"],
+          popupTemplate:{
+            title:"{place} — Magnitude {mag}",
+            content:[{type:"fields",fieldInfos:[
+              {fieldName:"mag",label:"Magnitude",format:{places:1}},
+              {fieldName:"place",label:"Location"},
+              {fieldName:"depth_num",label:"Depth (km)",format:{places:1}},
+              {fieldName:"event_time_utc_date_fmt",label:"Recorded (UTC)"},
+              {fieldName:"status",label:"Review status"}
+            ]}]
+          },
+          renderer:{
+            type:"class-breaks",field:"mag",
+            classBreakInfos:[
+              {minValue:2.5,maxValue:3.99,label:"Magnitude 2.5–3.9",symbol:{type:"simple-marker",style:"circle",size:7,color:"#f5cc67",outline:{color:"#533e28",width:.5}}},
+              {minValue:4,maxValue:4.99,label:"Magnitude 4.0–4.9",symbol:{type:"simple-marker",style:"circle",size:10,color:"#ef9950",outline:{color:"#673b26",width:.8}}},
+              {minValue:5,maxValue:5.99,label:"Magnitude 5.0–5.9",symbol:{type:"simple-marker",style:"circle",size:15,color:"#df6344",outline:{color:"#642b25",width:1}}},
+              {minValue:6,maxValue:10,label:"Magnitude 6.0+",symbol:{type:"simple-marker",style:"circle",size:21,color:"#b42a3a",outline:{color:"#fff",width:1}}}
+            ]
+          }
+        });
+        mapElement.map.add(arcgisLayer);
+        await Promise.race([
+          arcgisLayer.load(),
+          new Promise((_,reject)=>setTimeout(()=>reject(new Error("USGS layer timed out")),12000))
+        ]);
+        if(mapMode) return;
+        mapMode="arcgis";
+        enableControls();
+        await updateStatistics();
+      } catch(error) { if(!mapMode) await useFallback(error); }
+    }
+    magnitudeSelect.addEventListener("change",updateStatistics);
+    resetButton.addEventListener("click",()=>{
+      magnitudeSelect.value="2.5";
+      if(mapMode==="arcgis") mapElement.goTo({center:[-155,27],zoom:2}).catch(()=>{});
+      if(mapMode==="leaflet") leafletMap.setView([25,-155],2);
+      updateStatistics();
     });
-    if (view.ready) initializeMap();
-
-    select.addEventListener('change', refreshSummary);
-    resetButton.addEventListener('click', () => {
-      select.value = '2.5';
-      if (view.ready) view.goTo({ center: [-155, 27], zoom: 2 }).catch(() => {});
-      refreshSummary();
-    });
+    initializeArcGIS();
   </script>
 </body>
 </html>
