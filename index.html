@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Earthquakes Around the World | GIS Portfolio</title>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.34/esri/themes/light/main.css" />
+  <link rel="stylesheet" href="https://js.arcgis.com/4.34/map-components/main.css" />
+  <script type="module" src="https://js.arcgis.com/4.34/map-components/"></script>
+  <style>
+    :root { --ink:#17243b; --muted:#5b6b7c; --accent:#e46e48; --blue:#1c5366; --line:#e2e9ee; --bg:#f4f7f8; }
+    * { box-sizing:border-box; }
+    body { margin:0; font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif; background:var(--bg); color:var(--ink); }
+    a { color:#096889; } a:hover { text-decoration:none; }
+    header { background:#122e42; color:#fff; padding:32px max(20px,calc((100vw - 1260px)/2)); }
+    .eyebrow { text-transform:uppercase; letter-spacing:.2em; font-size:12px; color:#9fd0db; font-weight:700; }
+    h1 { font-size:clamp(28px,4vw,48px); line-height:1.1; letter-spacing:-.03em; margin:8px 0 12px; }
+    header p { max-width:770px; margin:0; color:#d4e3e8; }
+    .wrap { max-width:1300px; margin:auto; padding:24px; }
+    .toolbar { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 20px; display:flex; align-items:end; gap:16px; flex-wrap:wrap; margin-bottom:14px; }
+    .toolbar label { font-size:13px; font-weight:700; color:var(--muted); display:block; margin-bottom:6px; }
+    select,button { border:1px solid #ccd8df; border-radius:8px; padding:10px 12px; background:#fff; font:inherit; }
+    button { cursor:pointer; font-weight:700; background:var(--blue); color:#fff; border-color:var(--blue); }
+    button:hover { filter:brightness(1.1); }
+    button:disabled, select:disabled {opacity:.55;cursor:wait;}
+    .map-shell { border-radius:14px; border:1px solid var(--line); overflow:hidden; background:#e8eef0; }
+    arcgis-map { display:block; width:100%; height:min(67vh,690px); min-height:430px; }
+    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-top:16px; }
+    .stat,.section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:22px; }
+    .stat strong { display:block; font-size:clamp(23px,3vw,36px); color:var(--blue); line-height:1.2; }
+    .stat span { color:var(--muted); font-size:13px; }
+    .columns { display:grid; grid-template-columns:1.3fr 1fr; gap:18px; margin:18px 0; }
+    h2 { margin:0 0 10px; font-size:23px; } h3 { margin:16px 0 5px; font-size:17px; }
+    p { margin:8px 0; } ul { padding-left:20px; } li { margin:6px 0; }
+    .note { color:var(--muted); font-size:13px; }
+    footer { color:#536675; padding:8px 0 22px; font-size:13px; }
+    #status { font-size:13px; color:var(--muted); margin-left:auto; align-self:center; }
+    @media(max-width:750px){.columns{grid-template-columns:1fr}.stats{grid-template-columns:1fr}header{padding:25px 20px}.wrap{padding:14px}arcgis-map{height:62vh;min-height:430px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">Mason Lillard · GIS mapping project</div>
+    <h1>Earthquakes Around the World</h1>
+    <p>I built this map to see where recent earthquakes are happening and how the pattern changes when I filter by magnitude. You can click an earthquake to see its location, depth, and time.</p>
+  </header>
+  <main class="wrap">
+    <div class="toolbar">
+      <div><label for="magnitude">Minimum magnitude</label><select id="magnitude" disabled aria-label="Minimum earthquake magnitude"><option value="2.5">2.5+ (all mapped events)</option><option value="4">4.0+ (moderate and above)</option><option value="5">5.0+ (stronger events)</option><option value="6">6.0+ (largest events)</option></select></div>
+      <button id="reset" type="button" disabled>Reset map</button>
+      <span id="status" role="status">Loading earthquake data…</span>
+    </div>
+    <div class="map-shell">
+      <arcgis-map id="quakeMap" basemap="topo-vector" center="-155,27" zoom="2">
+        <arcgis-popup slot="popup"></arcgis-popup>
+        <arcgis-zoom slot="top-left"></arcgis-zoom>
+        <arcgis-home slot="top-left"></arcgis-home>
+        <arcgis-compass slot="top-left"></arcgis-compass>
+        <arcgis-search slot="top-right"></arcgis-search>
+        <arcgis-layer-list slot="top-right"></arcgis-layer-list>
+        <arcgis-legend slot="bottom-left"></arcgis-legend>
+        <arcgis-basemap-toggle slot="bottom-right" next-basemap="satellite"></arcgis-basemap-toggle>
+        <arcgis-scale-bar slot="bottom-left" unit="dual"></arcgis-scale-bar>
+      </arcgis-map>
+    </div>
+    <p class="note">Click an earthquake point to see more information. Use the magnitude filter to compare smaller and larger events. The USGS updates this layer, so the event totals may change.</p>
+    <div class="stats" aria-live="polite">
+      <div class="stat"><strong id="count">—</strong><span>Recent earthquakes matching filter</span></div>
+      <div class="stat"><strong id="largest">—</strong><span>Largest earthquake in filtered dataset</span></div>
+      <div class="stat"><strong id="threshold">M 2.5+</strong><span>Minimum magnitude currently displayed</span></div>
+    </div>
+    <div class="columns">
+      <section class="section">
+        <h2>Why I chose this topic</h2>
+        <p>I've always thought it was interesting how some places have earthquakes all the time while others have very few. I wanted to make a map where I could actually explore that instead of just looking at a picture. It also gave me a chance to work with a live dataset and the mapping tools we used in class.</p>
+        <h3>What to look for</h3>
+        <p>When the map first loads, earthquakes show up in different sizes and colors based on magnitude. The Pacific Ocean and nearby coastlines are a useful place to look for clusters. Choosing 5.0 or 6.0 removes smaller events so the bigger earthquakes are easier to compare.</p>
+        <h3>Things you can try</h3>
+        <ul>
+          <li>Click a point to read the earthquake's magnitude, location, depth, and time.</li>
+          <li>Change the magnitude filter and watch which points disappear.</li>
+          <li>Search for an area, then zoom in to see the earthquakes around it.</li>
+          <li>Use the legend, layer list, or basemap toggle to compare how the data looks.</li>
+        </ul>
+      </section>
+      <section class="section">
+        <h2>Data and map analysis</h2>
+        <p><strong>Dataset:</strong> <a href="https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0" target="_blank" rel="noopener">USGS Recent Earthquakes (M2.5+) ArcGIS service</a>. This public layer contains point locations and information about recent earthquakes around the world.</p>
+        <p><strong>Fields used:</strong> magnitude (<code>mag</code>), location (<code>place</code>), depth in kilometers (<code>depth_num</code>), and event time (<code>event_time_utc_date_fmt</code>). Larger points represent higher magnitudes. The numbers above summarize the filtered USGS layer worldwide, not just the area on screen.</p>
+        <p><strong>Analysis:</strong> Four magnitude groups control symbol size and color. The filter sets a minimum magnitude, popups show individual attributes, and statistical queries calculate the event count and maximum magnitude.</p>
+        <h3>What I noticed</h3>
+        <p>The map gives a quick way to compare earthquakes by size and location. I can see whether larger events are concentrated in the same areas as smaller ones, then click individual points to check their depth. The map does not predict where the next earthquake will happen.</p>
+        <p class="note">This is a changing dataset, not a complete history of earthquakes. It should not be used to predict earthquakes or judge long-term risk.</p>
+      </section>
+    </div>
+    <section class="section">
+      <h2>What I learned</h2>
+      <p>This project helped me see why map design matters. Plotting every earthquake makes the map harder to read. Filtering by magnitude and using popups makes the same data easier to explore. I also got more practice connecting a live GIS layer to a webpage and using the SDK to query it.</p>
+      <p class="note"><strong>Sources and documentation:</strong> <a href="https://www.usgs.gov/programs/earthquake-hazards/earthquakes" target="_blank" rel="noopener">USGS Earthquake Hazards Program</a> · <a href="https://developers.arcgis.com/javascript/latest/references/map-components/" target="_blank" rel="noopener">Esri ArcGIS Maps SDK for JavaScript components</a>. Data and software belong to their respective providers.</p>
+    </section>
+    <footer>GIS web mapping project · Mason Lillard · Texas A&amp;M University–Corpus Christi</footer>
+  </main>
+  <script type="module">
+    import FeatureLayer from "https://js.arcgis.com/4.34/@arcgis/core/layers/FeatureLayer.js";
+    const view = document.getElementById('quakeMap');
+    const status = document.getElementById('status');
+    const select = document.getElementById('magnitude');
+    const layer = new FeatureLayer({
+      url: 'https://earthquake.usgs.gov/arcgis/rest/services/eq/Recent_Earthquakes/MapServer/0',
+      title: 'USGS Recent Earthquakes (M2.5+)',
+      outFields: ['*'],
+      popupTemplate: {
+        title: '{place} — Magnitude {mag}',
+        content: [{ type: 'fields', fieldInfos: [
+          { fieldName:'mag', label:'Magnitude', format:{places:1} },
+          { fieldName:'place',label:'Location' },
+          { fieldName:'depth_num',label:'Depth (km)',format:{places:1} },
+          { fieldName:'event_time_utc_date_fmt',label:'Recorded (UTC)',format:{dateFormat:'short-date-short-time'} },
+          { fieldName:'status',label:'Review status' }
+        ] }]
+      },
+      renderer: {
+        type:'class-breaks', field:'mag',
+        classBreakInfos: [
+          {minValue:2.5,maxValue:3.99,label:'Magnitude 2.5–3.9',symbol:{type:'simple-marker',style:'circle',size:7,color:'#f5cc67',outline:{color:'#533e28',width:.5}}},
+          {minValue:4,maxValue:4.99,label:'Magnitude 4.0–4.9',symbol:{type:'simple-marker',style:'circle',size:10,color:'#ef9950',outline:{color:'#673b26',width:.8}}},
+          {minValue:5,maxValue:5.99,label:'Magnitude 5.0–5.9',symbol:{type:'simple-marker',style:'circle',size:15,color:'#df6344',outline:{color:'#642b25',width:1}}},
+          {minValue:6,maxValue:10,label:'Magnitude 6.0+',symbol:{type:'simple-marker',style:'circle',size:21,color:'#b42a3a',outline:{color:'#fff',width:1.1}}}
+        ], defaultSymbol:{type:'simple-marker',size:6,color:'#bbb'}, defaultLabel:'Other events'
+      }
+    });
+    let loaded = false;
+    let currentRequest = 0;
+    const resetButton = document.getElementById('reset');
+    const countElement = document.getElementById('count');
+    const largestElement = document.getElementById('largest');
+    const thresholdElement = document.getElementById('threshold');
+
+    async function refreshSummary() {
+      if (!loaded) return;
+      const requestId = ++currentRequest;
+      const minimum = Number(select.value);
+      const where = `mag >= ${minimum}`;
+      layer.definitionExpression = where;
+      thresholdElement.textContent = `M ${minimum.toFixed(1)}+`;
+      countElement.textContent = '…';
+      largestElement.textContent = '…';
+      status.textContent = 'Updating earthquake totals…';
+      try {
+        const [count, results] = await Promise.all([
+          layer.queryFeatureCount({ where }),
+          layer.queryFeatures({
+            where,
+            returnGeometry: false,
+            outStatistics: [{
+              statisticType: 'max',
+              onStatisticField: 'mag',
+              outStatisticFieldName: 'highest_mag'
+            }]
+          })
+        ]);
+        // Only show the results from the most recent filter selection.
+        if (requestId !== currentRequest) return;
+        countElement.textContent = Number(count).toLocaleString();
+        const highest = results.features?.[0]?.attributes?.highest_mag;
+        largestElement.textContent = Number.isFinite(highest) ? `M ${highest.toFixed(1)}` : '—';
+        status.textContent = `${Number(count).toLocaleString()} earthquakes matching filter`;
+      } catch (error) {
+        if (requestId !== currentRequest) return;
+        console.error('USGS summary query:', error);
+        countElement.textContent = 'Not available';
+        largestElement.textContent = 'Not available';
+        status.textContent = 'Map loaded, but summary statistics are unavailable.';
+      }
+    }
+
+    async function initializeMap() {
+      if (!view.ready || loaded || view.dataset.loading === 'yes') return;
+      view.dataset.loading = 'yes';
+      try {
+        view.map.add(layer);
+        await layer.load();
+        loaded = true;
+        select.disabled = false;
+        resetButton.disabled = false;
+        await refreshSummary();
+      } catch (error) {
+        console.error('USGS earthquake layer:', error);
+        status.textContent = 'Unable to load USGS earthquake data. Try refreshing the page.';
+        countElement.textContent = 'Not available';
+        largestElement.textContent = 'Not available';
+      } finally {
+        view.dataset.loading = 'no';
+      }
+    }
+
+    // The map may finish loading before or after this script registers.
+    view.addEventListener('arcgisViewReadyChange', initializeMap);
+    view.addEventListener('arcgisViewReadyError', () => {
+      status.textContent = 'The map could not start. Check your connection and reload.';
+    });
+    if (view.ready) initializeMap();
+
+    select.addEventListener('change', refreshSummary);
+    resetButton.addEventListener('click', () => {
+      select.value = '2.5';
+      if (view.ready) view.goTo({ center: [-155, 27], zoom: 2 }).catch(() => {});
+      refreshSummary();
+    });
+  </script>
+</body>
+</html>
